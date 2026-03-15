@@ -1,0 +1,11 @@
+{
+    "sqltools.connections": [
+        {
+            "previewLimit": 50,
+            "driver": "SQLite",
+            "name": "Forum",
+            "database": "./forum.db"
+        }
+    ],
+    "sqltools.useNodeRuntime": true
+}

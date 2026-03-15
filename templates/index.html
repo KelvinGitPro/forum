@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Literary Lions Forum</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<h1>Literary Lions Forum</h1>
+
+<a href="/create-post">Create Post</a>
+<a href="/login">Login</a>
+<a href="/register">Register</a>
+<a href="/logout">Logout</a>
+
+<hr>
+
+{{range .}}
+
+<h2>
+<a href="/post?id={{.ID}}">
+{{.Title}}
+</a>
+</h2>
+
+<p>{{.Content}}</p>
+<p>By: {{.Username}}</p>
+
+<form method="POST" action="/vote">
+<input type="hidden" name="post_id" value="{{.ID}}">
+<input type="hidden" name="value" value="1">
+<input type="hidden" name="redirect" value="/">
+<button type="submit">👍 {{.Likes}}</button>
+</form>
+
+<form method="POST" action="/vote">
+<input type="hidden" name="post_id" value="{{.ID}}">
+<input type="hidden" name="value" value="-1">
+<input type="hidden" name="redirect" value="/">
+<button type="submit">👎 {{.Dislikes}}</button>
+</form>
+
+<hr>
+
+{{else}}
+
+<p>No posts yet</p>
+
+{{end}}
+
+</body>
+</html>
