@@ -120,8 +120,8 @@ func seedCategories(db *sql.DB) {
 		"Fantasy",
 		"Mystery",
 		"Sci-Fi",
-		"Book Reviews",
-		"Character Analysis",
+		"Romance",
+		"General",
 	}
 
 	for _, category := range categories {

@@ -2,22 +2,43 @@
 <html>
 <head>
     <title>Login</title>
+    <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 
-<h1>Login</h1>
+<div class="container">
+
+<div class="header">
+    <a href="/"><h1>Literary Lions Forum</h1></a>
+</div>
+
+<div class="nav">
+    <a href="/">Home</a>
+    <a href="/create-post">Create Post</a>
+    <a href="/?filter=my">My Posts</a>
+    <a href="/?filter=liked">Liked Posts</a>
+
+    {{if .UserID}}
+        <a href="/logout">Logout</a>
+    {{else}}
+        <a href="/login">Login</a>
+        <a href="/register">Register</a>
+    {{end}}
+</div>
+
+<h2>Login</h2>
 
 <form method="POST" action="/login">
+    Email:
+    <input type="email" name="email">
 
-Email:<br>
-<input type="email" name="email"><br><br>
+    Password:
+    <input type="password" name="password">
 
-Password:<br>
-<input type="password" name="password"><br><br>
-
-<button type="submit">Login</button>
-
+    <button type="submit">Login</button>
 </form>
+
+</div>
 
 </body>
 </html>

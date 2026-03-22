@@ -30,6 +30,11 @@ func NewHandler(db *sql.DB, templates *template.Template) *Handler {
 // Home page handler
 func (h *Handler) HomeHandler(w http.ResponseWriter, r *http.Request) {
 
+	filter := r.URL.Query().Get("filter")
+	category := r.URL.Query().Get("category")
+
+	userID, _ := h.getUserID(r)
+
 	query := `
 	SELECT 
 		posts.id,
@@ -41,11 +46,46 @@ func (h *Handler) HomeHandler(w http.ResponseWriter, r *http.Request) {
 	FROM posts
 	JOIN users ON posts.user_id = users.id
 	LEFT JOIN votes ON votes.post_id = posts.id
+	LEFT JOIN post_categories pc ON pc.post_id = posts.id
+	LEFT JOIN categories c ON c.id = pc.category_id
+	`
+
+	conditions := ""
+	args := []interface{}{}
+
+	// Filter: My Posts
+	if filter == "my" && userID != 0 {
+		conditions = " WHERE posts.user_id = ?"
+		args = append(args, userID)
+	}
+
+	// Filter: Liked Posts
+	if filter == "liked" && userID != 0 {
+		conditions = `
+		WHERE posts.id IN (
+			SELECT post_id FROM votes
+			WHERE user_id = ? AND value = 1
+		)`
+		args = append(args, userID)
+	}
+
+	// Filter: Category
+	if category != "" {
+		if conditions == "" {
+			conditions = " WHERE c.name = ?"
+		} else {
+			conditions += " AND c.name = ?"
+		}
+		args = append(args, category)
+	}
+
+	query += conditions
+	query += `
 	GROUP BY posts.id
 	ORDER BY posts.created_at DESC
 	`
 
-	rows, err := h.DB.Query(query)
+	rows, err := h.DB.Query(query, args...)
 	if err != nil {
 		http.Error(w, "Server error", http.StatusInternalServerError)
 		return
@@ -55,18 +95,21 @@ func (h *Handler) HomeHandler(w http.ResponseWriter, r *http.Request) {
 	var posts []models.Post
 
 	for rows.Next() {
-
 		var p models.Post
-
 		rows.Scan(&p.ID, &p.Title, &p.Content, &p.Username, &p.Likes, &p.Dislikes)
-
 		posts = append(posts, p)
 	}
 
-	
-	h.Templates.ExecuteTemplate(w, "index.html", posts)
-}
+	data := struct {
+		Posts  []models.Post
+		UserID int
+	}{
+		Posts:  posts,
+		UserID: userID,
+	}
 
+	h.Templates.ExecuteTemplate(w, "index.html", data)
+}
 
 
 // Register Handler 
@@ -217,14 +260,13 @@ func (h *Handler) CreatePostHandler(w http.ResponseWriter, r *http.Request) {
 
 	title := r.FormValue("title")
 	content := r.FormValue("content")
-	categories := r.Form["categories"]
+	categoryName := r.FormValue("category")
 
-	query := `
+	// Insert post
+	result, err := h.DB.Exec(`
 	INSERT INTO posts (user_id, title, content)
 	VALUES (?, ?, ?)
-	`
-
-	result, err := h.DB.Exec(query, userID, title, content)
+	`, userID, title, content)
 	if err != nil {
 		http.Error(w, "Error creating post", http.StatusInternalServerError)
 		return
@@ -232,15 +274,17 @@ func (h *Handler) CreatePostHandler(w http.ResponseWriter, r *http.Request) {
 
 	postID, _ := result.LastInsertId()
 
-	for _, cat := range categories {
+	// Get category id
+	var categoryID int
+	h.DB.QueryRow(`
+	SELECT id FROM categories WHERE name = ?
+	`, categoryName).Scan(&categoryID)
 
-		query := `
-		INSERT INTO post_categories (post_id, category_id)
-		VALUES (?, ?)
-		`
-
-		h.DB.Exec(query, postID, cat)
-	}
+	// Insert into post_categories
+	h.DB.Exec(`
+	INSERT INTO post_categories (post_id, category_id)
+	VALUES (?, ?)
+	`, postID, categoryID)
 
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
@@ -250,8 +294,11 @@ func (h *Handler) CreatePostHandler(w http.ResponseWriter, r *http.Request) {
 // Post handler
 func (h *Handler) PostHandler(w http.ResponseWriter, r *http.Request) {
 
-	id := r.URL.Query().Get("id")
+	userID, _ := h.getUserID(r)
 
+	postID := r.URL.Query().Get("id")
+
+	// Get post
 	postQuery := `
 	SELECT posts.id, posts.title, posts.content, users.username
 	FROM posts
@@ -261,7 +308,7 @@ func (h *Handler) PostHandler(w http.ResponseWriter, r *http.Request) {
 
 	var post models.Post
 
-	err := h.DB.QueryRow(postQuery, id).
+	err := h.DB.QueryRow(postQuery, postID).
 		Scan(&post.ID, &post.Title, &post.Content, &post.Username)
 
 	if err != nil {
@@ -269,15 +316,23 @@ func (h *Handler) PostHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Get comments
 	commentQuery := `
-	SELECT comments.id, comments.content, users.username
+	SELECT 
+	comments.id,
+	comments.content,
+	users.username,
+	COALESCE(SUM(CASE WHEN votes.value = 1 THEN 1 ELSE 0 END),0) AS likes,
+	COALESCE(SUM(CASE WHEN votes.value = -1 THEN 1 ELSE 0 END),0) AS dislikes
 	FROM comments
 	JOIN users ON comments.user_id = users.id
+	LEFT JOIN votes ON votes.comment_id = comments.id
 	WHERE comments.post_id = ?
+	GROUP BY comments.id
 	ORDER BY comments.created_at DESC
 	`
 
-	rows, err := h.DB.Query(commentQuery, id)
+	rows, err := h.DB.Query(commentQuery, postID)
 	if err != nil {
 		http.Error(w, "Server error", http.StatusInternalServerError)
 		return
@@ -287,23 +342,43 @@ func (h *Handler) PostHandler(w http.ResponseWriter, r *http.Request) {
 	var comments []models.Comment
 
 	for rows.Next() {
-
 		var c models.Comment
-
-		rows.Scan(&c.ID, &c.Content, &c.Username)
-
+		rows.Scan(&c.ID, &c.Content, &c.Username, &c.Likes, &c.Dislikes)
 		comments = append(comments, c)
 	}
 
 	data := struct {
 		Post     models.Post
 		Comments []models.Comment
+		UserID   int
 	}{
 		Post:     post,
 		Comments: comments,
+		UserID:   userID,
 	}
 
 	h.Templates.ExecuteTemplate(w, "post.html", data)
+}
+
+
+
+func (h *Handler) DeletePostHandler(w http.ResponseWriter, r *http.Request) {
+
+	userID, err := h.getUserID(r)
+	if err != nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+
+	postID := r.FormValue("post_id")
+
+	// Only delete if owner
+	h.DB.Exec(`
+	DELETE FROM posts
+	WHERE id = ? AND user_id = ?
+	`, postID, userID)
+
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 
@@ -335,6 +410,26 @@ func (h *Handler) CommentHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 
+func (h *Handler) DeleteCommentHandler(w http.ResponseWriter, r *http.Request) {
+
+	userID, err := h.getUserID(r)
+	if err != nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+
+	commentID := r.FormValue("comment_id")
+	postID := r.FormValue("post_id")
+
+	h.DB.Exec(`
+	DELETE FROM comments
+	WHERE id = ? AND user_id = ?
+	`, commentID, userID)
+
+	http.Redirect(w, r, "/post?id="+postID, http.StatusSeeOther)
+}
+
+
 // Vote handler
 func (h *Handler) VoteHandler(w http.ResponseWriter, r *http.Request) {
 
@@ -348,15 +443,14 @@ func (h *Handler) VoteHandler(w http.ResponseWriter, r *http.Request) {
 	commentID := r.FormValue("comment_id")
 	value := r.FormValue("value")
 
-	// remove existing vote
-	deleteQuery := `
-	DELETE FROM votes
-	WHERE user_id = ? AND (post_id = ? OR comment_id = ?)
-	`
+	if postID != "" {
+		h.DB.Exec("DELETE FROM votes WHERE user_id = ? AND post_id = ?", userID, postID)
+	}
 
-	h.DB.Exec(deleteQuery, userID, postID, commentID)
+	if commentID != "" {
+		h.DB.Exec("DELETE FROM votes WHERE user_id = ? AND comment_id = ?", userID, commentID)
+	}
 
-	// insert new vote
 	insertQuery := `
 	INSERT INTO votes (user_id, post_id, comment_id, value)
 	VALUES (?, ?, ?, ?)
@@ -365,7 +459,6 @@ func (h *Handler) VoteHandler(w http.ResponseWriter, r *http.Request) {
 	h.DB.Exec(insertQuery, userID, postID, commentID, value)
 
 	redirect := r.FormValue("redirect")
-
 	http.Redirect(w, r, redirect, http.StatusSeeOther)
 }
 

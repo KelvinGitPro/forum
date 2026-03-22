@@ -33,7 +33,9 @@ func main() {
 	mux.HandleFunc("/login", h.LoginHandler)
 	mux.HandleFunc("/create-post", h.CreatePostHandler)
 	mux.HandleFunc("/post", h.PostHandler)
+	mux.HandleFunc("/delete-post", h.DeletePostHandler)
 	mux.HandleFunc("/comment", h.CommentHandler)
+	mux.HandleFunc("/delete-comment", h.DeleteCommentHandler)
 	mux.HandleFunc("/vote", h.VoteHandler)
 	mux.HandleFunc("/logout", h.LogoutHandler)
 	

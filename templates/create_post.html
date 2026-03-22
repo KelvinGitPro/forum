@@ -2,30 +2,52 @@
 <html>
 <head>
     <title>Create Post</title>
+    <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 
-<h1>Create Post</h1>
+<div class="container">
+
+<div class="header">
+    <a href="/"><h1>Literary Lions Forum</h1></a>
+</div>
+
+<div class="nav">
+    <a href="/">Home</a>
+    <a href="/create-post">Create Post</a>
+    <a href="/?filter=my">My Posts</a>
+    <a href="/?filter=liked">Liked Posts</a>
+
+    {{if .UserID}}
+        <a href="/logout">Logout</a>
+    {{else}}
+        <a href="/login">Login</a>
+        <a href="/register">Register</a>
+    {{end}}
+</div>
+
+<h2>Create Post</h2>
 
 <form method="POST" action="/create-post">
+    Title:
+    <input name="title">
 
-Title:<br>
-<input type="text" name="title"><br><br>
+    Content:
+    <textarea name="content"></textarea>
 
-Content:<br>
-<textarea name="content"></textarea><br><br>
+    Category:
+    <select name="category">
+        <option value="Fantasy">Fantasy</option>
+        <option value="Mystery">Mystery</option>
+        <option value="Sci-Fi">Sci-Fi</option>
+        <option value="Romance">Romance</option>
+        <option value="General">General</option>
+    </select>
 
-Categories:<br>
-
-<input type="checkbox" name="categories" value="1"> Fantasy<br>
-<input type="checkbox" name="categories" value="2"> Mystery<br>
-<input type="checkbox" name="categories" value="3"> Sci-Fi<br>
-<input type="checkbox" name="categories" value="4"> Book Reviews<br>
-<input type="checkbox" name="categories" value="5"> Character Analysis<br><br>
-
-<button type="submit">Create Post</button>
-
+    <button type="submit">Create Post</button>
 </form>
+
+</div>
 
 </body>
 </html>

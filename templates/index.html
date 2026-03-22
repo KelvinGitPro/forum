@@ -6,47 +6,69 @@
 </head>
 <body>
 
-<h1>Literary Lions Forum</h1>
+<div class="container">
 
-<a href="/create-post">Create Post</a>
-<a href="/login">Login</a>
-<a href="/register">Register</a>
-<a href="/logout">Logout</a>
+    <div class="header">
+        <a href="/"><h1>Literary Lions Forum</h1></a>
+    </div>
 
-<hr>
+    <div class="nav">
+        <a href="/">Home</a>
+        <a href="/create-post">Create Post</a>
+        <a href="/?filter=my">My Posts</a>
+        <a href="/?filter=liked">Liked Posts</a>
 
-{{range .}}
+        {{if .UserID}}
+            <a href="/logout">Logout</a>
+        {{else}}
+            <a href="/login">Login</a>
+            <a href="/register">Register</a>
+        {{end}}
+    </div>
 
-<h2>
-<a href="/post?id={{.ID}}">
-{{.Title}}
-</a>
-</h2>
+    <h3>Filter by Category:</h3>
+    <a href="/">All</a>
+    <a href="/?category=Fantasy">Fantasy</a>
+    <a href="/?category=Mystery">Mystery</a>
+    <a href="/?category=Sci-Fi">Sci-Fi</a>
+    <a href="/?category=Romance">Romance</a>
+    <a href="/?category=General">General</a>
 
-<p>{{.Content}}</p>
-<p>By: {{.Username}}</p>
+    <hr>
 
-<form method="POST" action="/vote">
-<input type="hidden" name="post_id" value="{{.ID}}">
-<input type="hidden" name="value" value="1">
-<input type="hidden" name="redirect" value="/">
-<button type="submit">👍 {{.Likes}}</button>
-</form>
+    {{range .Posts}}
+    <div class="post">
+        <h3>{{.Title}}</h3>
+        <p>{{.Content}}</p>
+        <small>By {{.Username}}</small>
 
-<form method="POST" action="/vote">
-<input type="hidden" name="post_id" value="{{.ID}}">
-<input type="hidden" name="value" value="-1">
-<input type="hidden" name="redirect" value="/">
-<button type="submit">👎 {{.Dislikes}}</button>
-</form>
+        <div class="vote-box">
+            <form method="POST" action="/vote">
+                <input type="hidden" name="post_id" value="{{.ID}}">
+                <input type="hidden" name="value" value="1">
+                <input type="hidden" name="redirect" value="/">
+                <button type="submit">👍 {{.Likes}}</button>
+            </form>
 
-<hr>
+            <form method="POST" action="/vote">
+                <input type="hidden" name="post_id" value="{{.ID}}">
+                <input type="hidden" name="value" value="-1">
+                <input type="hidden" name="redirect" value="/">
+                <button type="submit">👎 {{.Dislikes}}</button>
+            </form>
+        </div>
 
-{{else}}
+        <form method="POST" action="/delete-post">
+    <input type="hidden" name="post_id" value="{{.ID}}">
+    <button type="submit">Delete Post</button>
+        </form>
 
-<p>No posts yet</p>
+        <a href="/post?id={{.ID}}">View Comments</a>
+    </div>
+    {{end}}
 
-{{end}}
+
+</div>
 
 </body>
 </html>
