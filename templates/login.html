@@ -28,6 +28,11 @@
 
 <h2>Login</h2>
 
+
+{{if .Error}}
+<p class="error">{{.Error}}</p>
+{{end}}
+
 <form method="POST" action="/login">
     Email:
     <input type="email" name="email">

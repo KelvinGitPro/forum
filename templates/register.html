@@ -28,15 +28,19 @@
 
 <h2>Register</h2>
 
+{{if .Error}}
+<p class="error">{{.Error}}</p>
+{{end}}
+
 <form method="POST" action="/register">
+    Email:
+    <input name="email" type="email">
+
     Username:
     <input name="username">
 
-    Email:
-    <input name="email">
-
     Password:
-    <input type="password" name="password">
+    <input name="password" type="password">
 
     <button type="submit">Register</button>
 </form>

@@ -5,6 +5,10 @@ import (
 	"html/template"
 	"net/http"
 	"time"
+	"os"
+	"io"
+	"path/filepath"
+	"strings"
 
 	"forum/internal/models"
 
@@ -32,6 +36,7 @@ func (h *Handler) HomeHandler(w http.ResponseWriter, r *http.Request) {
 
 	filter := r.URL.Query().Get("filter")
 	category := r.URL.Query().Get("category")
+	search := r.URL.Query().Get("search")
 
 	userID, _ := h.getUserID(r)
 
@@ -40,9 +45,10 @@ func (h *Handler) HomeHandler(w http.ResponseWriter, r *http.Request) {
 		posts.id,
 		posts.title,
 		posts.content,
+		posts.image,
 		users.username,
-		COALESCE(SUM(CASE WHEN votes.value = 1 THEN 1 ELSE 0 END),0) AS likes,
-		COALESCE(SUM(CASE WHEN votes.value = -1 THEN 1 ELSE 0 END),0) AS dislikes
+		COALESCE(SUM(CASE WHEN votes.value = 1 THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN votes.value = -1 THEN 1 ELSE 0 END),0)
 	FROM posts
 	JOIN users ON posts.user_id = users.id
 	LEFT JOIN votes ON votes.post_id = posts.id
@@ -50,36 +56,33 @@ func (h *Handler) HomeHandler(w http.ResponseWriter, r *http.Request) {
 	LEFT JOIN categories c ON c.id = pc.category_id
 	`
 
-	conditions := ""
+	conditions := []string{}
 	args := []interface{}{}
 
-	// Filter: My Posts
 	if filter == "my" && userID != 0 {
-		conditions = " WHERE posts.user_id = ?"
+		conditions = append(conditions, "posts.user_id = ?")
 		args = append(args, userID)
 	}
 
-	// Filter: Liked Posts
 	if filter == "liked" && userID != 0 {
-		conditions = `
-		WHERE posts.id IN (
-			SELECT post_id FROM votes
-			WHERE user_id = ? AND value = 1
-		)`
+		conditions = append(conditions, "posts.id IN (SELECT post_id FROM votes WHERE user_id = ? AND value = 1)")
 		args = append(args, userID)
 	}
 
-	// Filter: Category
 	if category != "" {
-		if conditions == "" {
-			conditions = " WHERE c.name = ?"
-		} else {
-			conditions += " AND c.name = ?"
-		}
+		conditions = append(conditions, "c.name = ?")
 		args = append(args, category)
 	}
 
-	query += conditions
+	if search != "" {
+		conditions = append(conditions, "(posts.title LIKE ? OR posts.content LIKE ?)")
+		args = append(args, "%"+search+"%", "%"+search+"%")
+	}
+
+	if len(conditions) > 0 {
+		query += " WHERE " + strings.Join(conditions, " AND ")
+	}
+
 	query += `
 	GROUP BY posts.id
 	ORDER BY posts.created_at DESC
@@ -96,7 +99,26 @@ func (h *Handler) HomeHandler(w http.ResponseWriter, r *http.Request) {
 
 	for rows.Next() {
 		var p models.Post
-		rows.Scan(&p.ID, &p.Title, &p.Content, &p.Username, &p.Likes, &p.Dislikes)
+		var image sql.NullString
+
+		err := rows.Scan(
+			&p.ID,
+			&p.Title,
+			&p.Content,
+			&image,
+			&p.Username,
+			&p.Likes,
+			&p.Dislikes,
+		)
+
+		if err != nil {
+			continue
+		}
+
+		if image.Valid {
+			p.Image = image.String
+		}
+
 		posts = append(posts, p)
 	}
 
@@ -112,11 +134,18 @@ func (h *Handler) HomeHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 
+
+
 // Register Handler 
 func (h *Handler) RegisterHandler(w http.ResponseWriter, r *http.Request) {
 
+	userID, _ := h.getUserID(r)
+
 	if r.Method == http.MethodGet {
-		h.Templates.ExecuteTemplate(w, "register.html", nil)
+		data := models.TemplateData{
+			UserID: userID,
+		}
+		h.Templates.ExecuteTemplate(w, "register.html", data)
 		return
 	}
 
@@ -127,25 +156,31 @@ func (h *Handler) RegisterHandler(w http.ResponseWriter, r *http.Request) {
 		password := r.FormValue("password")
 
 		if email == "" || username == "" || password == "" {
-			http.Error(w, "All fields required", http.StatusBadRequest)
+			data := models.TemplateData{
+				Error:  "All fields are required",
+				UserID: userID,
+			}
+			h.Templates.ExecuteTemplate(w, "register.html", data)
 			return
 		}
 
-		// Hash password
 		hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 		if err != nil {
 			http.Error(w, "Server error", http.StatusInternalServerError)
 			return
 		}
 
-		query := `
-		INSERT INTO users (email, username, password_hash)
-		VALUES (?, ?, ?)
-		`
+		_, err = h.DB.Exec(`
+			INSERT INTO users (email, username, password_hash)
+			VALUES (?, ?, ?)
+		`, email, username, string(hash))
 
-		_, err = h.DB.Exec(query, email, username, string(hash))
 		if err != nil {
-			http.Error(w, "Email or username already exists", http.StatusBadRequest)
+			data := models.TemplateData{
+				Error:  "Email or username already exists",
+				UserID: userID,
+			}
+			h.Templates.ExecuteTemplate(w, "register.html", data)
 			return
 		}
 
@@ -155,12 +190,16 @@ func (h *Handler) RegisterHandler(w http.ResponseWriter, r *http.Request) {
 
 
 
-
 // Login handler
 func (h *Handler) LoginHandler(w http.ResponseWriter, r *http.Request) {
 
+	userID, _ := h.getUserID(r)
+
 	if r.Method == http.MethodGet {
-		h.Templates.ExecuteTemplate(w, "login.html", nil)
+		data := models.TemplateData{
+			UserID: userID,
+		}
+		h.Templates.ExecuteTemplate(w, "login.html", data)
 		return
 	}
 
@@ -169,41 +208,50 @@ func (h *Handler) LoginHandler(w http.ResponseWriter, r *http.Request) {
 		email := r.FormValue("email")
 		password := r.FormValue("password")
 
+		if email == "" || password == "" {
+			data := models.TemplateData{
+				Error:  "Please enter email and password",
+				UserID: userID,
+			}
+			h.Templates.ExecuteTemplate(w, "login.html", data)
+			return
+		}
+
 		var id int
 		var hash string
 
-		query := `
-		SELECT id, password_hash
-		FROM users
-		WHERE email = ?
-		`
+		err := h.DB.QueryRow(`
+			SELECT id, password_hash
+			FROM users
+			WHERE email = ?
+		`, email).Scan(&id, &hash)
 
-		err := h.DB.QueryRow(query, email).Scan(&id, &hash)
 		if err != nil {
-			http.Error(w, "Invalid credentials", http.StatusUnauthorized)
+			data := models.TemplateData{
+				Error:  "Invalid email or password",
+				UserID: userID,
+			}
+			h.Templates.ExecuteTemplate(w, "login.html", data)
 			return
 		}
 
 		err = bcrypt.CompareHashAndPassword([]byte(hash), []byte(password))
 		if err != nil {
-			http.Error(w, "Invalid credentials", http.StatusUnauthorized)
+			data := models.TemplateData{
+				Error:  "Invalid email or password",
+				UserID: userID,
+			}
+			h.Templates.ExecuteTemplate(w, "login.html", data)
 			return
 		}
 
 		sessionID := uuid.New().String()
-
 		expiration := time.Now().Add(24 * time.Hour)
 
-		insertSession := `
-		INSERT INTO sessions (id, user_id, expires_at)
-		VALUES (?, ?, ?)
-		`
-
-		_, err = h.DB.Exec(insertSession, sessionID, id, expiration)
-		if err != nil {
-			http.Error(w, "Server error", http.StatusInternalServerError)
-			return
-		}
+		h.DB.Exec(`
+			INSERT INTO sessions (id, user_id, expires_at)
+			VALUES (?, ?, ?)
+		`, sessionID, id, expiration)
 
 		cookie := http.Cookie{
 			Name:     "session_id",
@@ -214,12 +262,51 @@ func (h *Handler) LoginHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		http.SetCookie(w, &cookie)
-
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	}
 }
 
 
+
+// Profile Handler
+func (h *Handler) ProfileHandler(w http.ResponseWriter, r *http.Request) {
+
+	userID, err := h.getUserID(r)
+	if err != nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+
+	// Get username
+	var username string
+	h.DB.QueryRow("SELECT username FROM users WHERE id = ?", userID).Scan(&username)
+
+	// Get user's posts
+	rows, _ := h.DB.Query(`
+	SELECT id, title, content
+	FROM posts
+	WHERE user_id = ?
+	ORDER BY created_at DESC
+	`, userID)
+
+	var posts []models.Post
+
+	for rows.Next() {
+		var p models.Post
+		rows.Scan(&p.ID, &p.Title, &p.Content)
+		posts = append(posts, p)
+	}
+
+	data := struct {
+		Username string
+		Posts    []models.Post
+	}{
+		Username: username,
+		Posts:    posts,
+	}
+
+	h.Templates.ExecuteTemplate(w, "profile.html", data)
+}
 
 // Get User Id to know who logged in 
 func (h *Handler) getUserID(r *http.Request) (int, error) {
@@ -262,11 +349,34 @@ func (h *Handler) CreatePostHandler(w http.ResponseWriter, r *http.Request) {
 	content := r.FormValue("content")
 	categoryName := r.FormValue("category")
 
+	if title == "" || content == "" {
+		http.Redirect(w, r, "/create-post", http.StatusSeeOther)
+		return
+	}
+
+	// Handle image upload
+	var imagePath string
+
+	file, header, err := r.FormFile("image")
+	if err == nil {
+		defer file.Close()
+
+		filename := filepath.Base(header.Filename)
+		imagePath = "static/uploads/" + filename
+
+		out, err := os.Create(imagePath)
+		if err == nil {
+			defer out.Close()
+			io.Copy(out, file)
+		}
+	}
+
 	// Insert post
 	result, err := h.DB.Exec(`
-	INSERT INTO posts (user_id, title, content)
-	VALUES (?, ?, ?)
-	`, userID, title, content)
+	INSERT INTO posts (user_id, title, content, image)
+	VALUES (?, ?, ?, ?)
+	`, userID, title, content, imagePath)
+
 	if err != nil {
 		http.Error(w, "Error creating post", http.StatusInternalServerError)
 		return
@@ -274,13 +384,10 @@ func (h *Handler) CreatePostHandler(w http.ResponseWriter, r *http.Request) {
 
 	postID, _ := result.LastInsertId()
 
-	// Get category id
+	// Category
 	var categoryID int
-	h.DB.QueryRow(`
-	SELECT id FROM categories WHERE name = ?
-	`, categoryName).Scan(&categoryID)
+	h.DB.QueryRow("SELECT id FROM categories WHERE name = ?", categoryName).Scan(&categoryID)
 
-	// Insert into post_categories
 	h.DB.Exec(`
 	INSERT INTO post_categories (post_id, category_id)
 	VALUES (?, ?)
@@ -298,32 +405,35 @@ func (h *Handler) PostHandler(w http.ResponseWriter, r *http.Request) {
 
 	postID := r.URL.Query().Get("id")
 
-	// Get post
 	postQuery := `
-	SELECT posts.id, posts.title, posts.content, users.username
+	SELECT posts.id, posts.title, posts.content, posts.image, users.username
 	FROM posts
 	JOIN users ON posts.user_id = users.id
 	WHERE posts.id = ?
 	`
 
 	var post models.Post
+	var image sql.NullString
 
 	err := h.DB.QueryRow(postQuery, postID).
-		Scan(&post.ID, &post.Title, &post.Content, &post.Username)
+		Scan(&post.ID, &post.Title, &post.Content, &image, &post.Username)
 
 	if err != nil {
 		http.Error(w, "Post not found", http.StatusNotFound)
 		return
 	}
 
-	// Get comments
+	if image.Valid {
+		post.Image = image.String
+	}
+
 	commentQuery := `
 	SELECT 
 	comments.id,
 	comments.content,
 	users.username,
-	COALESCE(SUM(CASE WHEN votes.value = 1 THEN 1 ELSE 0 END),0) AS likes,
-	COALESCE(SUM(CASE WHEN votes.value = -1 THEN 1 ELSE 0 END),0) AS dislikes
+	COALESCE(SUM(CASE WHEN votes.value = 1 THEN 1 ELSE 0 END),0),
+	COALESCE(SUM(CASE WHEN votes.value = -1 THEN 1 ELSE 0 END),0)
 	FROM comments
 	JOIN users ON comments.user_id = users.id
 	LEFT JOIN votes ON votes.comment_id = comments.id
@@ -361,7 +471,7 @@ func (h *Handler) PostHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
+// Delete post handler
 func (h *Handler) DeletePostHandler(w http.ResponseWriter, r *http.Request) {
 
 	userID, err := h.getUserID(r)
@@ -394,6 +504,10 @@ func (h *Handler) CommentHandler(w http.ResponseWriter, r *http.Request) {
 
 	postID := r.FormValue("post_id")
 	content := r.FormValue("content")
+	if content == "" {
+    http.Redirect(w, r, "/post?id="+postID, http.StatusSeeOther)
+    return
+	}
 
 	query := `
 	INSERT INTO comments (post_id, user_id, content)

@@ -15,6 +15,7 @@
 <div class="nav">
     <a href="/">Home</a>
     <a href="/create-post">Create Post</a>
+    <a href="/profile">Profile</a>
     <a href="/?filter=my">My Posts</a>
     <a href="/?filter=liked">Liked Posts</a>
 
@@ -30,6 +31,11 @@
 
 <h2>{{.Post.Title}}</h2>
 <p>{{.Post.Content}}</p>
+
+{{if .Post.Image}}
+    <img src="/{{.Post.Image}}" class="post-image">
+{{end}}
+
 <small>By {{.Post.Username}}</small>
 
 <hr>

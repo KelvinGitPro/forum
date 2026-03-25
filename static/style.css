@@ -57,6 +57,15 @@ body {
     background-color: #fafafa;
 }
 
+
+.post-image {
+    width: 40%;
+    height: auto;
+    margin-top: 10px;
+    border-radius: 8px;
+    display: block;
+}
+
 /* Comment box */
 .comment {
     border: 1px solid #ddd;
@@ -98,4 +107,10 @@ input, textarea {
 
 textarea {
     height: 80px;
+}
+
+.error {
+    color: red;
+    font-weight: bold;
+    margin-bottom: 10px;
 }

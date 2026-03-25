@@ -5,6 +5,7 @@ type Post struct {
 	Title    string
 	Content  string
 	Username string
+	Image    string
 	Likes    int
 	Dislikes int
 }

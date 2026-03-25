@@ -15,6 +15,7 @@
 <div class="nav">
     <a href="/">Home</a>
     <a href="/create-post">Create Post</a>
+    <a href="/profile">Profile</a>
     <a href="/?filter=my">My Posts</a>
     <a href="/?filter=liked">Liked Posts</a>
 
@@ -28,12 +29,15 @@
 
 <h2>Create Post</h2>
 
-<form method="POST" action="/create-post">
+    <form method="POST" action="/create-post" enctype="multipart/form-data">
     Title:
     <input name="title">
 
     Content:
     <textarea name="content"></textarea>
+
+    Image:
+    <input type="file" name="image">
 
     Category:
     <select name="category">

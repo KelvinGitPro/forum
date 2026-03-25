@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Profile</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<div class="container">
+
+<div class="header">
+    <a href="/"><h1>Literary Lions Forum</h1></a>
+</div>
+
+<div class="nav">
+    <a href="/">Home</a>
+    <a href="/create-post">Create Post</a>
+    <a href="/profile">Profile</a>
+    <a href="/logout">Logout</a>
+</div>
+
+<h2>{{.Username}}'s Profile</h2>
+
+<h3>Your Posts</h3>
+
+{{range .Posts}}
+<div class="post">
+    <h3>{{.Title}}</h3>
+    <p>{{.Content}}</p>
+    <a href="/post?id={{.ID}}">View</a>
+</div>
+{{end}}
+
+</div>
+
+</body>
+</html>

@@ -21,6 +21,7 @@ WORKDIR /app
 COPY --from=builder /app/forum .
 COPY --from=builder /app/templates ./templates
 COPY --from=builder /app/static ./static
+RUN mkdir -p static/uploads
 
 EXPOSE 8080
 
