@@ -164,5 +164,3 @@ File uploads stored in static folder
 # 👨‍💻 Author
 
 KELVIN A. UFIOBOR
-
-MAXWELL OBISANYA
